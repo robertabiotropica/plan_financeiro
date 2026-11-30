@@ -341,10 +341,36 @@ function renderAlerts(periodTxs) {
   refreshOtherSpellings();
   const items = [];
   // 1) quem deve a quem (gastos de cartão ainda não acertados, de qualquer fatura)
-  [...computeLedger().pairs.values()].filter((d) => d.pending > 0.004).sort((a, b) => b.pending - a.pending).forEach((d) => {
-    items.push({ icon: '🤝', html: `<b>${esc(d.who)}</b> deve <b>${money(d.pending)}</b> a ${esc(d.owner)}`,
-      sub: d.applied > 0.004 ? `já pagou ${money(d.applied)} de ${money(d.debt)}` : 'gastos no cartão ainda não acertados',
-      go: () => { selectCard(d.card.id); fatura = d.fat; fatFilterPreset = d.who; showTab('cartao'); } });
+  // Só o que é do período escolhido entra no valor principal; o que ficou pendente de antes
+  // aparece à parte, e parcelas futuras (ainda não vencidas) só são citadas, sem somar.
+  const { from: pFrom, to: pTo } = periodRange();
+  const pName = period.mode === 'mes' ? `em ${MONTHS_LONG[fromIso(pFrom).getMonth()]}`
+    : period.mode === 'ano' ? `em ${fromIso(pFrom).getFullYear()}` : period.mode === 'semana' ? 'nesta semana' : 'no período';
+  const { pairs, paidOn } = computeLedger();
+  const debtRows = [...pairs.values()].map((d) => {
+    const b = { cur: 0, past: 0, future: 0, fat: '', card: d.card };
+    d.debts.forEach(({ t, v, card }) => {
+      const left = v - (paidOn.get(`${t.id}|${d.who}`) || 0);
+      if (left < 0.005) return;
+      if (t.date > pTo) { b.future += left; return; }
+      if (t.date < pFrom) b.past += left; else b.cur += left;
+      const f = faturaOf(t.date, card);
+      if (f > b.fat) { b.fat = f; b.card = card; }
+    });
+    return { d, ...b };
+  }).filter((r) => r.cur > 0.004 || r.past > 0.004).sort((a, b) => (b.cur + b.past) - (a.cur + a.past));
+  debtRows.forEach((r) => {
+    const { d } = r;
+    const sub = [
+      r.cur > 0.004 && r.past > 0.004 ? `+ ${money(r.past)} de meses anteriores` : '',
+      r.future > 0.004 ? `${money(r.future)} em parcelas futuras (não somadas)` : '',
+    ].filter(Boolean).join(' · ') || 'gastos no cartão ainda não acertados';
+    items.push({ icon: '🤝',
+      html: r.cur > 0.004
+        ? `<b>${esc(d.who)}</b> deve <b>${money(r.cur)}</b> a ${esc(d.owner)} ${esc(pName)}`
+        : `<b>${esc(d.who)}</b> ainda deve <b>${money(r.past)}</b> a ${esc(d.owner)} de meses anteriores`,
+      sub,
+      go: () => { selectCard(r.card.id); fatura = r.fat; fatFilterPreset = d.who; showTab('cartao'); } });
   });
   // 2) fatura aberta de cada cartão
   const today = todayIso();

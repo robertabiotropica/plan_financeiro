@@ -141,6 +141,34 @@ test('acertos: Pix de quem deve vira acerto (parcial) e não conta como renda', 
   await page.close();
 });
 
+test('painel: dívida mostra só o mês, sem somar parcelas futuras', async () => {
+  const page = await openApp();
+  await seed(page, [
+    { type: 'gasto', date: '2026-10-20', amount: 50, description: 'Cinema', paidBy: 'Outros', otherName: 'Thaís', payment: 'Crédito', card: 'cartao' },
+  ]);
+  // compra de 6x R$ 200 que a Thaís vai pagar: a 1ª parcela em novembro, as outras 5 previstas
+  await page.click('[data-tab=cartao]');
+  await page.fill('#card-form [name=date]', '2026-11-12');
+  await page.fill('#card-form [name=amount]', '200');
+  await page.fill('#card-form [name=description]', 'Celular');
+  await page.fill('#card-form [name=installment]', '1/6');
+  await page.click('#card-payer button:has-text("Outros")');
+  await page.fill('#card-form [name=otherName]', 'Thaís');
+  await page.click('#card-form button[type=submit]');
+  await page.click('[data-tab=painel]');
+  const nov = await text(page, '#alerts .alert-row:has-text("Thaís")');
+  assert.match(nov, /Thaís deve R\$ 200,00 a Lari em novembro/);
+  assert.match(nov, /\+ R\$ 50,00 de meses anteriores/);
+  assert.match(nov, /R\$ 1\.000,00 em parcelas futuras \(não somadas\)/);
+  await page.click('#period-next'); // dezembro: entra a 2ª parcela; o que é de antes aparece à parte
+  const dez = await text(page, '#alerts .alert-row:has-text("Thaís")');
+  assert.match(dez, /Thaís deve R\$ 200,00 a Lari em dezembro/);
+  assert.match(dez, /\+ R\$ 250,00 de meses anteriores/);
+  assert.match(dez, /R\$ 800,00 em parcelas futuras/);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test('metas por categoria: atenção, estourou e aviso no painel', async () => {
   const page = await openApp({ dialogs: ['1.200,00'] });
   await seed(page, [
