@@ -618,6 +618,33 @@ function syncCardField(cardId) {
   $('#tx-card-wrap').classList.toggle('hidden', !show);
   const keep = cardId || form.card.value || curCard().id;
   form.card.innerHTML = store.cards.map((c) => `<option value="${esc(c.id)}" ${c.id === keep ? 'selected' : ''}>${esc(cardLabel(c))}</option>`).join('');
+  // parcelamento: só ao lançar uma compra nova no crédito
+  $('#tx-parc-wrap').classList.toggle('hidden', !show || !!editingId);
+  if (!form.parcelas.options.length) {
+    form.parcelas.innerHTML = `<option value="1">À vista</option>${Array.from({ length: 23 }, (_, i) => i + 2).map((n) => `<option value="${n}">${n}x</option>`).join('')}`;
+  }
+  if (!show || editingId) form.parcelas.value = '1';
+  updateParcHint();
+}
+/** “12x de R$ 50,00” embaixo do campo de parcelas. */
+function updateParcHint() {
+  const n = Number(form.parcelas.value) || 1;
+  const total = Math.abs(parseMoney(form.amount.value));
+  $('#tx-parc-hint').textContent = n > 1
+    ? (Number.isFinite(total) && total > 0 ? `${n}x de ${money(Math.floor((total / n) * 100) / 100)} — valor acima é o total da compra` : 'Digite o valor total da compra')
+    : '';
+}
+form.parcelas.addEventListener('change', () => {
+  updateParcHint();
+  if (Number(form.parcelas.value) > 1) form.repeat.checked = false;
+  $('#repeat-wrap').classList.toggle('hidden', Number(form.parcelas.value) > 1 || !!editingId);
+});
+form.amount.addEventListener('input', updateParcHint);
+/** Divide o total em parcelas com centavos exatos (a diferença fica na última). */
+function splitInstallments(total, n) {
+  const cents = Math.round(total * 100);
+  const each = Math.floor(cents / n);
+  return Array.from({ length: n }, (_, i) => (i === n - 1 ? cents - each * (n - 1) : each) / 100);
 }
 function fillFormSelects(category, paidBy, payment) {
   form.category.innerHTML = options(store.categoriesFor(formType).map((c) => c.name), category);
@@ -780,9 +807,24 @@ form.addEventListener('submit', (e) => {
       });
       Object.assign(tx, { recurring: rid, dedupKey: `rec:${rid}:${tx.date.slice(0, 7)}`, source: tx.source || 'fixa' });
     }
+    const nParc = tx.type === 'gasto' && tx.payment === 'Crédito' ? Number(form.parcelas.value) || 1 : 1;
+    let parts = null;
+    if (nParc > 1) {
+      parts = splitInstallments(tx.amount, nParc);
+      Object.assign(tx, { amount: parts[0], installment: `1/${nParc}`, note: [tx.note, `Compra de ${money(parts.reduce((a, b) => a + b, 0))} em ${nParc}x`].filter(Boolean).join(' · ') });
+    }
     const added = store.add(tx);
-    if (added) projectInstallments(added);
-    toast(`${tx.type === 'gasto' ? 'Gasto' : 'Entrada'} de ${money(tx.amount)} salvo${form.repeat.checked ? ' — vai se repetir todo mês' : ''}.`);
+    if (added) {
+      projectInstallments(added);
+      // ajusta os centavos da última parcela para a soma bater com o total
+      if (parts) {
+        const last = store.findByDedupKey(`parc:${added.dedupKey || added.id}:${nParc}`);
+        if (last && Math.abs(last.amount - parts[nParc - 1]) > 0.001) store.update(last.id, { amount: parts[nParc - 1] });
+      }
+    }
+    toast(parts
+      ? `Compra parcelada em ${nParc}x de ${money(parts[0])}: a 1ª agora e as outras ${nParc - 1} previstas nas próximas faturas.`
+      : `${tx.type === 'gasto' ? 'Gasto' : 'Entrada'} de ${money(tx.amount)} salvo${form.repeat.checked ? ' — vai se repetir todo mês' : ''}.`);
   }
   const keep = { paidBy: tx.paidBy, payment: tx.payment };
   resetForm();

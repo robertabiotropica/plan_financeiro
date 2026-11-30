@@ -74,6 +74,8 @@ salvos no próprio navegador, e dá para instalar na tela inicial do celular.
 - “🔁 Repetir todo mês” transforma o lançamento em conta fixa: os próximos meses são
   lançados sozinhos como “a conferir”, com o último valor como estimativa.
   Ajustes lista as contas fixas e sugere as contas do apê do mês anterior.
+- No Lançar, compra no crédito tem o campo **Parcelas** (à vista a 24x): digite o
+  total e o app lança a 1ª parcela e prevê as outras nas próximas faturas.
 - Compra parcelada no cartão (ex.: 2/5) cria as próximas parcelas como “previstas”;
   ao importar a fatura real, a parcela já prevista vem desmarcada.
 

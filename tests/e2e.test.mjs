@@ -230,6 +230,29 @@ test('parcelas: compra 2/5 prevê 3/5 a 5/5 e a fatura real não duplica', async
   await page.close();
 });
 
+test('lançar no crédito parcelado: total dividido, 1ª parcela agora e o resto previsto', async () => {
+  const page = await openApp();
+  await page.click('[data-tab=lancar]');
+  await page.fill('#tx-form [name=date]', '2026-11-20');
+  await page.fill('#tx-form [name=amount]', '1.000,00');
+  await page.fill('#tx-form [name=description]', 'Geladeira');
+  await page.selectOption('#tx-form [name=category]', 'Casa & Decoração');
+  assert.equal(await page.isVisible('#tx-parc-wrap'), false); // só aparece no crédito
+  await page.selectOption('#tx-form [name=payment]', 'Crédito');
+  assert.equal(await page.isVisible('#tx-parc-wrap'), true);
+  await page.selectOption('#tx-form [name=parcelas]', '3');
+  assert.match(await text(page, '#tx-parc-hint'), /3x de R\$ 333,33/);
+  await page.click('#form-submit');
+  const parcels = await page.evaluate(async () => (await import('/js/store.js')).store.transactions
+    .filter((t) => t.description === 'Geladeira').sort((a, b) => a.date.localeCompare(b.date))
+    .map((t) => `${t.date} ${t.installment} ${t.amount}${t.projected ? ' prevista' : ''}`));
+  assert.deepEqual(parcels, ['2026-11-20 1/3 333.33', '2026-12-20 2/3 333.33 prevista', '2027-01-20 3/3 333.34 prevista']);
+  // o formulário volta para “à vista” no próximo lançamento
+  assert.equal(await page.inputValue('#tx-form [name=parcelas]'), '1');
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test('lista: filtros por pessoa e por forma de pagamento', async () => {
   const page = await openApp();
   await seed(page, [
