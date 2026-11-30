@@ -22,6 +22,8 @@ const fmtDate = (s) => (s ? s.split('-').reverse().join('/') : '');
 const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', 'out', 'nov', 'dez'];
 const MONTHS_LONG = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+/** Versão do app (aparece em Ajustes; ajuda a saber se o celular já atualizou). */
+const APP_VERSION = '27 · 30/11/2026';
 const SPLIT = 'Dividido 50/50';
 const HOUSE = 'Dividido com a casa'; // contas do apê: divididas por todas as pessoas da casa
 /** Parte do valor que é de vocês dois (contas da casa: só a fração do casal). */
@@ -1230,8 +1232,11 @@ function acertoScope(t) {
   if (t.scope) return t.scope;
   if (/^Acerto:/.test(t.description || '')) return 'cartao';          // feito na aba Cartão
   const from = canonName(t.from); const to = canonName(t.to);
-  if (store.housePayer && to === store.housePayer && store.people.includes(from)) return 'casa'; // Pix para quem paga as contas
-  return 'cartao';
+  if (store.people.includes(from) && store.people.includes(to)) {
+    // entre vocês: Pix para quem paga as contas = contas da casa; senão só registra (nunca quita o cartão sozinho)
+    return store.housePayer && to === store.housePayer ? 'casa' : 'geral';
+  }
+  return 'cartao'; // alguém de fora (ex.: Thaís) só deve gastos do cartão
 }
 const SCOPE_LABEL = { casa: 'contas da casa', cartao: 'acerto do cartão', geral: 'só registro' };
 /** Quem deve algo a alguém agora (para os formulários de acerto). */
@@ -1347,7 +1352,7 @@ function renderFatura() {
           : '✓ acertado';
       return `<div class="payer-row" data-name="${esc(n)}"><div class="who"><b>${esc(n)}${isOther ? ' <button type="button" class="link small-link" data-act="rename-other" title="Corrigir a grafia deste nome em todos os gastos">✏️</button>' : ''}</b>
           <span>${g.n} gasto${g.n === 1 ? '' : 's'} · ${Math.round((g.total / total) * 100)}% da fatura</span></div>
-        <div class="num">${money(g.total)}<small class="${g.pending > 0.004 ? '' : 'ok'}">${status}</small></div></div>`;
+        <div class="num">${money(g.total)}<small class="${g.pending > 0.004 ? '' : 'ok'}">${status}</small>${n !== card.owner && g.settled > 0.004 ? `<button type="button" class="link small-link" data-act="why" title="Ver o que está quitando esta parte">ver acertos</button>` : ''}</div></div>`;
     }).join('')
     : '<p class="empty">Nenhum gasto nesta fatura ainda.</p>';
 
@@ -1382,6 +1387,11 @@ function renderFatura() {
   $('#other-list').innerHTML = [...new Set(otherSpellings.values())].map((v) => `<option value="${esc(v)}">`).join('');
 }
 $('#fat-filter').addEventListener('change', renderFatura);
+$('#fat-why').addEventListener('click', (e) => {
+  const ed = e.target.closest('[data-edit-acerto]');
+  if (ed) { editTx(ed.dataset.editAcerto); return; }
+  if (e.target.closest('[data-act=why-close]')) $('#fat-why').classList.add('hidden');
+});
 $('#fat-table').addEventListener('change', (e) => {
   const tr = e.target.closest('tr[data-id]');
   if (!tr) return;
@@ -1408,6 +1418,27 @@ $('#fat-table').addEventListener('click', (e) => {
 });
 /** Corrige a grafia de um nome de “Outros” em todos os gastos (ex.: Thais → Thaís). */
 $('#fat-payers').addEventListener('click', (e) => {
+  const why = e.target.closest('[data-act=why]');
+  if (why) {
+    // gastos marcados “acertado” + transferências/acertos desta pessoa para o dono do cartão
+    const who = why.closest('[data-name]').dataset.name;
+    const card = curCard();
+    const marked = store.transactions.filter((t) => store.cardOf(t)?.id === card.id && faturaOf(t.date, card) === fatura
+      && t.settled && debtsOf(t, card).some(([n]) => n === who));
+    const pays = store.transactions.filter((t) => t.type === 'acerto' && canonName(t.from) === who && canonName(t.to) === card.owner)
+      .sort((a, b) => b.date.localeCompare(a.date));
+    const box = $('#fat-why');
+    box.innerHTML = `<b>O que está quitando a parte de ${esc(who)}</b>
+      ${marked.length ? `<p class="hint" style="margin:6px 0 2px">Gastos desta fatura marcados como “acertado” (desmarque na lista abaixo se não foram pagos):</p>
+        <ul>${marked.map((t) => `<li>${fmtDate(t.date).slice(0, 5)} · ${esc(t.description)} · ${money(t.amount)}</li>`).join('')}</ul>` : ''}
+      ${pays.length ? `<p class="hint" style="margin:6px 0 2px">Pagamentos de ${esc(who)} para ${esc(card.owner)} (só os “acerto do cartão” quitam o cartão — toque para mudar o “para quê”):</p>
+        <ul>${pays.map((t) => `<li><button type="button" class="link" data-edit-acerto="${esc(t.id)}">${fmtDate(t.date)} · ${money(t.amount)} · ${esc(SCOPE_LABEL[acertoScope(t)])}</button> <span class="muted">${esc(t.description || '')}</span></li>`).join('')}</ul>` : ''}
+      ${!marked.length && !pays.length ? '<p class="hint">Nada encontrado.</p>' : ''}
+      <button type="button" class="btn small" data-act="why-close">Fechar</button>`;
+    box.classList.remove('hidden');
+    box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
+  }
   const b = e.target.closest('[data-act=rename-other]');
   if (!b) return;
   const old = b.closest('[data-name]').dataset.name;
@@ -2036,6 +2067,7 @@ $('#recurring-sugg').addEventListener('click', (e) => {
 
 function renderSettings() {
   renderCard();
+  $('#app-version').textContent = APP_VERSION;
   renderRecurring();
   $('#house-size').value = store.houseSize;
   $('#house-payer').innerHTML = `<option value="">Cada um paga a sua parte</option>${options(store.people, store.housePayer)}`;

@@ -243,6 +243,30 @@ test('Pix das contas da casa não quita a parte do cartão', async () => {
   await page.close();
 });
 
+test('sem “quem paga as contas”, Pix antigo entre vocês não quita o cartão; “ver acertos” explica', async () => {
+  const page = await openApp();
+  await seed(page, [
+    { type: 'gasto', date: '2026-11-20', amount: 976.26, description: 'Mercado grande', paidBy: 'Dividido 50/50', payment: 'Crédito', card: 'cartao' },
+    { type: 'gasto', date: '2026-11-21', amount: 40, description: 'Uber', paidBy: 'Dividido 50/50', payment: 'Crédito', card: 'cartao' },
+    // Pix importado do extrato antes da correção (sem “para quê”)
+    { type: 'acerto', date: '2026-11-25', amount: 800, from: 'Robs', to: 'Lari', description: 'Pix enviado - LARISSA BALBINO', category: '', paidBy: '', source: 'extrato' },
+  ]);
+  await page.click('[data-tab=cartao]');
+  const robs = () => text(page, '#fat-payers .payer-row[data-name=Robs]');
+  assert.match(await robs(), /falta R\$ 508,13/);
+  // marcar um gasto como acertado: aparece “ver acertos”, que mostra o gasto marcado e o Pix (só registro)
+  await page.locator('#fat-table tr', { hasText: 'Uber' }).locator('.settled-cb').check();
+  await page.click('#fat-payers .payer-row[data-name=Robs] [data-act=why]');
+  const why = await text(page, '#fat-why');
+  assert.match(why, /Uber/);
+  assert.match(why, /R\$ 800,00 · só registro/);
+  // tocar no Pix abre a transferência para trocar o “para quê”
+  await page.click('#fat-why [data-edit-acerto]');
+  assert.equal(await page.inputValue('#tx-form [name=trScope]'), 'geral');
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test('metas por categoria: atenção, estourou e aviso no painel', async () => {
   const page = await openApp({ dialogs: ['1.200,00'] });
   await seed(page, [
