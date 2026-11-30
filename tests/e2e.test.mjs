@@ -122,8 +122,8 @@ test('acertos: Pix de quem deve vira acerto (parcial) e não conta como renda', 
   await page.setInputFiles('#imp-file', join(FIX, 'extrato-acertos.csv'));
   await page.waitForSelector('#imp-review:not(.hidden)');
   const choice = await page.$$eval('#imp-table tr[data-i]', (r) => r.map((x) => x.querySelector('.imp-settle')?.selectedOptions[0].textContent || ''));
-  assert.match(choice[0], /Acerto: Thaís → Lari/);
-  assert.match(choice[1], /Acerto: Robs → Lari/);
+  assert.match(choice[0], /Acerto do cartão: Thaís → Lari/);
+  assert.match(choice[1], /Acerto do cartão: Robs → Lari/);
   assert.match(choice[2], /É entrada/);
   await page.click('#imp-confirm');
   await page.click('[data-tab=painel]');
@@ -204,12 +204,41 @@ test('Pix para quem paga as contas da casa é transferência, não gasto', async
   await page.setInputFiles('#imp-file', join(FIX, 'extrato-pix-casa.csv'));
   await page.waitForSelector('#imp-review:not(.hidden)');
   const choice = await page.$$eval('#imp-table tr[data-i]', (r) => r.map((x) => x.querySelector('.imp-settle')?.selectedOptions[0].textContent || ''));
-  assert.match(choice[0], /Transferência: Robs → Lari \(não é gasto\)/);
+  assert.match(choice[0], /Robs → Lari: contas da casa \(não é gasto\)/);
   assert.match(choice[1], /É gasto/);
   await page.click('#imp-confirm');
   await page.click('[data-tab=painel]');
   assert.doesNotMatch(await text(page, '#alerts'), /Robs deve/);
   assert.equal(await text(page, '#kpi-out'), 'R$ 1.045,00'); // 2/3 do aluguel de dez (1.000) + padaria (45)
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
+test('Pix das contas da casa não quita a parte do cartão', async () => {
+  const page = await openApp();
+  await page.evaluate(async () => (await import('/js/store.js')).store.setHousePayer('Lari'));
+  await seed(page, [
+    { type: 'gasto', date: '2026-11-05', amount: 900, description: 'Aluguel', category: 'Aluguel', paidBy: 'Dividido com a casa' },
+    // parte do Robs no cartão da Lari: 488,13
+    { type: 'gasto', date: '2026-11-20', amount: 976.26, description: 'Mercado grande', paidBy: 'Dividido 50/50', payment: 'Crédito', card: 'cartao' },
+    // transferência antiga (sem “para quê”): Pix das contas, maior que a parte do Robs no aluguel (300)
+    { type: 'acerto', date: '2026-11-25', amount: 800, from: 'Robs', to: 'Lari', description: 'Pix contas', category: '', paidBy: '', installment: '' },
+  ]);
+  await page.click('[data-tab=cartao]');
+  const robs = () => text(page, '#fat-payers .payer-row[data-name=Robs]');
+  assert.match(await robs(), /falta R\$ 488,13/); // o cartão continua pendente
+  // a transferência ficou marcada como “contas da casa”
+  await page.click('[data-tab=lista]'); await page.selectOption('#list-type', 'acerto');
+  assert.match(await text(page, '#list-table tbody'), /transferência · contas da casa/);
+  // um acerto do cartão, esse sim, quita a parte do cartão
+  await page.click('[data-tab=lancar]');
+  await page.click('#tx-type [data-type=transferencia]');
+  assert.equal(await page.inputValue('#tx-form [name=trScope]'), 'casa'); // padrão: para quem paga as contas
+  await page.selectOption('#tx-form [name=trScope]', 'cartao');
+  await page.fill('#tx-form [name=amount]', '488,13');
+  await page.click('#form-submit');
+  await page.click('[data-tab=cartao]');
+  assert.match(await robs(), /✓ acertado/);
   assert.deepEqual(page.errors, []);
   await page.close();
 });

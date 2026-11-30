@@ -690,6 +690,7 @@ function setFormType(type) {
       : (store.housePayer && store.housePayer !== from ? store.housePayer : ppl.find((p) => p !== from) || ppl[0]);
     form.trFrom.innerHTML = options(ppl, from);
     form.trTo.innerHTML = options(ppl, to);
+    if (!form.trScope.dataset.touched) form.trScope.value = store.housePayer && to === store.housePayer ? 'casa' : 'geral';
     form.description.placeholder = 'Ex.: Pix das contas da casa';
   } else form.description.placeholder = 'Ex.: Compra do mês, Shimeji, Salário';
   fillFormSelects(store.suggestCategory({ description: form.description.value, place: form.place.value, type }), form.paidBy.value, form.payment.value);
@@ -700,6 +701,7 @@ function resetForm() {
   editingId = null;
   attachedNf = null;
   form.reset();
+  form.trScope.dataset.touched = '';
   form.date.value = iso(new Date());
   $('#form-title').textContent = 'Novo lançamento';
   $('#form-submit').textContent = 'Salvar';
@@ -749,6 +751,7 @@ function editTx(id, { full = false } = {}) {
     editingId = id;
     form.trFrom.innerHTML = options(store.people, canonName(t.from)); form.trFrom.value = canonName(t.from);
     form.trTo.innerHTML = options(store.people, canonName(t.to)); form.trTo.value = canonName(t.to);
+    form.trScope.value = acertoScope(t); form.trScope.dataset.touched = '1';
     setFormType('transferencia');
     form.date.value = t.date;
     form.amount.value = t.amount.toFixed(2).replace('.', ',');
@@ -869,12 +872,17 @@ form.addEventListener('submit', (e) => {
   setStatus($('#nf-status'), '');
 });
 
+// propósito da transferência: escolhido à mão, ou automático (contas da casa se vai para quem paga as contas)
+form.trScope.addEventListener('change', () => { form.trScope.dataset.touched = '1'; });
+['trFrom', 'trTo'].forEach((n) => form[n].addEventListener('change', () => {
+  if (!form.trScope.dataset.touched) form.trScope.value = store.housePayer && form.trTo.value === store.housePayer ? 'casa' : 'geral';
+}));
 /** Salva uma transferência entre pessoas (não conta como gasto nem entrada; abate o que um deve ao outro). */
 function saveTransfer(amount) {
   const from = form.trFrom.value; const to = form.trTo.value;
   if (!from || !to || from === to) { toast('Escolha pessoas diferentes em “De” e “Para”.'); return; }
   const tx = {
-    type: 'acerto', date: form.date.value, amount, from, to,
+    type: 'acerto', date: form.date.value, amount, from, to, scope: form.trScope.value,
     description: form.description.value.trim() || `Transferência ${from} → ${to}`, note: form.note.value.trim(),
     category: '', paidBy: '', payment: 'Pix', card: null, splitWith: null, otherName: '', installment: '', settled: false,
   };
@@ -889,7 +897,7 @@ function saveTransfer(amount) {
     toast(before?.type === 'acerto' ? 'Transferência atualizada.' : `Convertido em transferência ${from} → ${to}: não conta mais como gasto.`);
   } else {
     if (form.repeat.checked) {
-      const rid = store.addRecurring({ type: 'acerto', from, to, description: tx.description, category: '', amount,
+      const rid = store.addRecurring({ type: 'acerto', from, to, scope: tx.scope, description: tx.description, category: '', amount,
         day: Number(tx.date.slice(8, 10)), paidBy: '', payment: 'Pix', start: tx.date.slice(0, 7) });
       Object.assign(tx, { recurring: rid, dedupKey: `rec:${rid}:${tx.date.slice(0, 7)}` });
     }
@@ -1189,25 +1197,43 @@ function computeLedger() {
     });
   }
   store.transactions.filter((t) => t.type === 'acerto').forEach((t) => {
-    pair(canonName(t.from), canonName(t.to)).paid += t.amount;
+    const scope = acertoScope(t);
+    if (scope === 'geral') return; // só registra o dinheiro passado, não abate nada
+    const p = pair(canonName(t.from), canonName(t.to));
+    if (scope === 'casa') p.paidHouse = (p.paidHouse || 0) + t.amount; else p.paidCard = (p.paidCard || 0) + t.amount;
+    p.paid += t.amount;
   });
   pairs.forEach((p) => {
-    let left = p.paid;
+    // cartão e contas da casa são abatidos separadamente, cada um pelos seus pagamentos
+    const left = { card: p.paidCard || 0, house: p.paidHouse || 0 };
     p.debts.sort((a, b) => a.t.date.localeCompare(b.t.date)).forEach((d) => {
-      const use = Math.min(left, d.v);
-      if (use > 0) { paidOn.set(`${d.t.id}|${p.who}`, (paidOn.get(`${d.t.id}|${p.who}`) || 0) + use); left -= use; p.applied += use; }
+      const pool = d.card ? 'card' : 'house';
+      const use = Math.min(left[pool], d.v);
+      if (use > 0) { paidOn.set(`${d.t.id}|${p.who}`, (paidOn.get(`${d.t.id}|${p.who}`) || 0) + use); left[pool] -= use; p.applied += use; }
       if (d.v - use > 0.004 && d.card) {
         const f = faturaOf(d.t.date, d.card);
         if (f > p.fat) { p.fat = f; p.card = d.card; }
       }
     });
     p.pending = p.debt - p.applied;
-    p.credit = Math.max(0, p.paid - p.applied); // pagou a mais (fica de crédito)
+    p.credit = Math.max(0, left.card + left.house); // pagou a mais (fica de crédito)
     const lastCard = [...p.debts].reverse().find((d) => d.card);
     if (!p.card && lastCard) { p.card = lastCard.card; p.fat = faturaOf(lastCard.t.date, p.card); }
   });
   return { pairs, paidOn };
 }
+/**
+ * Para que serve um acerto/transferência: 'cartao' (abate gastos no cartão), 'casa' (abate a parte nas
+ * contas da casa) ou 'geral' (só registra). Registros antigos, sem o campo, são classificados pelo contexto.
+ */
+function acertoScope(t) {
+  if (t.scope) return t.scope;
+  if (/^Acerto:/.test(t.description || '')) return 'cartao';          // feito na aba Cartão
+  const from = canonName(t.from); const to = canonName(t.to);
+  if (store.housePayer && to === store.housePayer && store.people.includes(from)) return 'casa'; // Pix para quem paga as contas
+  return 'cartao';
+}
+const SCOPE_LABEL = { casa: 'contas da casa', cartao: 'acerto do cartão', geral: 'só registro' };
 /** Quem deve algo a alguém agora (para os formulários de acerto). */
 function pendingPairs() {
   refreshOtherSpellings();
@@ -1454,7 +1480,7 @@ $('#settle-form').addEventListener('submit', (e) => {
   if (!Number.isFinite(amount) || !amount) { toast('Informe o valor recebido.'); return; }
   const who = $('#settle-who').value; const owner = curCard().owner;
   store.add({ type: 'acerto', date: f.date.value, amount: Math.round(amount * 100) / 100, from: who, to: owner,
-    description: `Acerto: ${who} → ${owner}`, category: '', paidBy: '', source: 'manual', note: f.note.value.trim() });
+    description: `Acerto: ${who} → ${owner}`, category: '', paidBy: '', source: 'manual', note: f.note.value.trim(), scope: 'cartao' });
   toast(`Registrado: ${who} pagou ${money(amount)} a ${owner}.`);
   f.reset(); f.classList.add('hidden');
   renderFatura();
@@ -1710,10 +1736,17 @@ function buildImport() {
   const owner = store.people.includes($('#imp-paidby').value) ? $('#imp-paidby').value : (store.me || store.people[0]);
   const others = store.people.filter((x) => x !== owner);
   imp.settleOpts = card ? [] : [
-    ...pend.map((x) => ({ kind: 'entrada', from: x.who, to: x.owner, label: `🤝 Acerto: ${x.who} → ${x.owner} (deve ${money(x.pending)})` })),
-    ...others.filter((x) => !pend.some((y) => y.who === x && y.owner === owner))
-      .map((x) => ({ kind: 'entrada', from: x, to: owner, label: `🔁 Transferência: ${x} → ${owner} (não é renda)` })),
-    ...others.map((x) => ({ kind: 'gasto', from: owner, to: x, label: `🔁 Transferência: ${owner} → ${x} (não é gasto)` })),
+    // quem deve algo (cartão e/ou contas da casa) — uma opção para cada tipo de dívida
+    ...pend.flatMap((x) => {
+      const scopes = store.people.includes(x.who) ? [...new Set(x.debts.map((d) => (d.card ? 'cartao' : 'casa')))] : ['cartao'];
+      return scopes.map((sc) => ({ kind: 'entrada', from: x.who, to: x.owner, scope: sc,
+        label: `🤝 ${sc === 'casa' ? 'Contas da casa' : 'Acerto do cartão'}: ${x.who} → ${x.owner} (deve ${money(x.pending)})` }));
+    }),
+    // entre vocês: pode ser para as contas da casa ou para acertar o cartão
+    ...others.flatMap((x) => ['casa', 'cartao'].filter((sc) => sc === 'cartao' || store.housePayer === owner)
+      .map((sc) => ({ kind: 'entrada', from: x, to: owner, scope: sc, label: `🔁 ${x} → ${owner}: ${SCOPE_LABEL[sc]} (não é renda)` }))),
+    ...others.flatMap((x) => ['casa', 'cartao'].filter((sc) => sc === 'cartao' || store.housePayer === x)
+      .map((sc) => ({ kind: 'gasto', from: owner, to: x, scope: sc, label: `🔁 ${owner} → ${x}: ${SCOPE_LABEL[sc]} (não é gasto)` }))),
   ];
   // reconhece o nome no extrato: nome da pessoa, começo do nome (“Lari” → “LARISSA”) ou nome do login dela
   const aliases = (n) => {
@@ -1744,7 +1777,7 @@ function buildImport() {
     if (!card) {
       const desc = ` ${normalizeText(p.description)} `;
       const hit = imp.settleOpts.find((x) => x.kind === type && nameIn(desc, type === 'entrada' ? x.from : x.to));
-      if (hit) settle = { from: hit.from, to: hit.to };
+      if (hit) settle = { from: hit.from, to: hit.to, scope: hit.scope };
     }
     return {
       settle,
@@ -1782,7 +1815,7 @@ function renderImportTable() {
         <td><select class="imp-cat ${it.settle ? 'hidden' : ''}">${options(store.categoriesFor(t.type).map((c) => c.name), t.category)}</select>
           ${!card && imp.settleOpts.some((x) => x.kind === t.type) ? `<select class="imp-settle" style="margin-top:4px" aria-label="É uma transferência entre vocês?">
             <option value="">${t.type === 'entrada' ? 'É entrada (renda)' : 'É gasto'}</option>
-            ${imp.settleOpts.map((x, k) => (x.kind === t.type ? `<option value="${k}" ${it.settle && it.settle.from === x.from && it.settle.to === x.to ? 'selected' : ''}>${esc(x.label)}</option>` : '')).join('')}
+            ${imp.settleOpts.map((x, k) => (x.kind === t.type ? `<option value="${k}" ${it.settle && it.settle.from === x.from && it.settle.to === x.to && it.settle.scope === x.scope ? 'selected' : ''}>${esc(x.label)}</option>` : '')).join('')}
           </select>` : ''}
           ${card && t.type === 'gasto' ? `<select class="imp-payer" style="margin-top:4px">${payerSelect(t)}</select><input type="text" class="imp-other ${t.paidBy === OTHERS ? '' : 'hidden'}" placeholder="Quem? (nome)" value="${esc(t.otherName || '')}" style="margin-top:4px">` : ''}</td>
         <td class="num ${t.type === 'entrada' ? 'pos' : ''}">${t.type === 'entrada' ? '+' : '−'}${money(t.amount)}</td>
@@ -1799,7 +1832,7 @@ function renderImportTable() {
     $('.imp-other', tr)?.addEventListener('input', (e) => { it.tx.otherName = e.target.value.trim(); });
     $('.imp-settle', tr)?.addEventListener('change', (e) => {
       const x = imp.settleOpts[Number(e.target.value)];
-      it.settle = e.target.value === '' ? null : { from: x.from, to: x.to };
+      it.settle = e.target.value === '' ? null : { from: x.from, to: x.to, scope: x.scope };
       renderImportTable();
     });
     $('.imp-cat', tr).addEventListener('change', (e) => {
@@ -1830,7 +1863,7 @@ $('#imp-all').addEventListener('change', (e) => {
 $('#imp-confirm').addEventListener('click', () => {
   // entradas marcadas como acerto viram registro de acerto (não contam como renda)
   const list = imp.items.filter((i) => i.include && !i.already).map((i) => (i.settle
-    ? { ...i.tx, type: 'acerto', from: i.settle.from, to: i.settle.to, category: '', paidBy: '', payment: i.tx.payment, description: i.tx.description }
+    ? { ...i.tx, type: 'acerto', from: i.settle.from, to: i.settle.to, scope: i.settle.scope || 'cartao', category: '', paidBy: '', payment: i.tx.payment, description: i.tx.description }
     : i.tx));
   const n = store.addMany(list);
   let nParc = 0;
@@ -1926,7 +1959,7 @@ function renderList() {
         <td>${esc(t.description || t.place || '—')}${t.source === 'nf' ? '<span class="badge">🧾 NF</span>' : t.source === 'extrato' ? '<span class="badge">🏦</span>' : ''}${isCardTx(t) ? `<span class="badge">💳 ${esc(store.cardOf(t).name)}</span>` : ''}${t.itens?.length ? `<span class="badge">🛒 ${t.itens.length} itens</span>` : ''}${t.recurring ? '<span class="badge">🔁</span>' : ''}${t.toConfirm ? '<span class="badge warn">a conferir</span>' : ''}${t.projected ? `<span class="badge warn">parcela prevista ${esc(t.installment || '')}</span>` : ''}
           <span class="sub">${esc([t.place && t.place !== t.description ? t.place : '', paidByLabel(t), t.payment, t.createdByName && store.backendKind === 'cloud' ? `lançado por ${t.createdByName}` : ''].filter(Boolean).join(' · '))}</span></td>
         <td class="col-cat">${esc(t.category)}</td>
-        <td class="num ${t.type === 'entrada' ? 'pos' : ''}">${t.type === 'acerto' ? '🤝 ' : t.type === 'entrada' ? '+' : '−'}${money(valueOf(t))}${t.type === 'acerto' ? '<span class="sub">transferência (não conta)</span>' : ''}${t.type !== 'acerto' && Math.abs(valueOf(t) - t.amount) > 0.004 ? `<span class="sub">de ${money(t.amount)}</span>` : ''}<span class="sub only-mobile">${esc(t.category)}</span></td>
+        <td class="num ${t.type === 'entrada' ? 'pos' : ''}">${t.type === 'acerto' ? '🤝 ' : t.type === 'entrada' ? '+' : '−'}${money(valueOf(t))}${t.type === 'acerto' ? `<span class="sub">transferência · ${esc(SCOPE_LABEL[acertoScope(t)])}</span>` : ''}${t.type !== 'acerto' && Math.abs(valueOf(t) - t.amount) > 0.004 ? `<span class="sub">de ${money(t.amount)}</span>` : ''}<span class="sub only-mobile">${esc(t.category)}</span></td>
       </tr>`).join('')}</tbody>
       <tfoot><tr><td colspan="2"><b>${list.length} lançamento${list.length === 1 ? '' : 's'}</b>${who ? `<span class="sub">parte de ${esc(who)}: gastos ${money(gastos)}${entradas ? ` · entradas ${money(entradas)}` : ''}</span>` : ''}</td><td class="col-cat"></td><td class="num ${total >= 0 ? 'pos' : 'neg'}"><b>${money(total)}</b></td></tr></tfoot>`
     : `<tbody><tr><td class="empty">${who ? `Nenhum lançamento de ${esc(who)} neste período.` : 'Nada por aqui neste período.'}</td></tr></tbody>`;

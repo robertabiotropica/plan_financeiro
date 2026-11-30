@@ -126,6 +126,11 @@
           <label class="span2">Descrição<input type="text" name="description" placeholder="Ex.: Compra do mês, Shimeji, Salário" list="desc-list"></label>
           <label class="hidden tr-only">De<select name="trFrom"></select></label>
           <label class="hidden tr-only">Para<select name="trTo"></select></label>
+          <label class="span2 hidden tr-only">Para quê<select name="trScope">
+            <option value="casa">Contas da casa — abate a parte nas contas que a outra pessoa paga</option>
+            <option value="cartao">Acerto do cartão — abate gastos no cartão da outra pessoa</option>
+            <option value="geral">Outro — só registra (não abate nada)</option>
+          </select></label>
           <label class="span2 no-tr">Local / estabelecimento<input type="text" name="place" list="place-list"></label>
           <label class="no-tr">Categoria<select name="category"></select></label>
           <label class="no-tr"><span id="paidby-label">Pago por</span><select name="paidBy"></select></label>

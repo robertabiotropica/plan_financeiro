@@ -200,7 +200,7 @@ export const store = {
             amount: r.amount, description: r.description, place: r.place || '', category: r.category,
             paidBy: r.paidBy, payment: r.payment || '', card: r.card || null, splitWith: r.splitWith || null,
             otherName: r.otherName || '', note: '', source: 'fixa', recurring: r.id, toConfirm: true, dedupKey,
-            ...(r.type === 'acerto' ? { from: r.from, to: r.to } : {}),
+            ...(r.type === 'acerto' ? { from: r.from, to: r.to, scope: r.scope || 'casa' } : {}),
           });
         }
         m++; if (m > 12) { m = 1; y++; }
