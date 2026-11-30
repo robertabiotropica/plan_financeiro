@@ -208,6 +208,7 @@ export function openHousehold(id) {
         merchants: d.merchants || {},
         personOf: d.personOf || {},
         houseSize: d.houseSize || 3,
+        housePayer: d.housePayer || '',
         card: d.card,
         cards: d.cards,
         budgets: d.budgets || {},

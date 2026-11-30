@@ -117,16 +117,20 @@
         <div class="seg seg-full" id="tx-type">
           <button type="button" data-type="gasto" class="on">Gasto</button>
           <button type="button" data-type="entrada">Entrada</button>
+          <button type="button" data-type="transferencia" title="Dinheiro entre vocês (ex.: Pix para pagar as contas da casa) — não é gasto nem renda">Transferência</button>
         </div>
+        <p class="hint hidden tr-only" style="margin:-4px 0 10px">Dinheiro passado entre vocês (ex.: o Pix das contas da casa). Não conta como gasto nem como entrada; abate o que um deve ao outro.</p>
         <div class="grid">
           <label>Data<input type="date" name="date" required></label>
           <label>Valor (R$)<input type="text" name="amount" inputmode="decimal" placeholder="0,00" required></label>
           <label class="span2">Descrição<input type="text" name="description" placeholder="Ex.: Compra do mês, Shimeji, Salário" list="desc-list"></label>
-          <label class="span2">Local / estabelecimento<input type="text" name="place" list="place-list"></label>
-          <label>Categoria<select name="category"></select></label>
-          <label><span id="paidby-label">Pago por</span><select name="paidBy"></select></label>
+          <label class="hidden tr-only">De<select name="trFrom"></select></label>
+          <label class="hidden tr-only">Para<select name="trTo"></select></label>
+          <label class="span2 no-tr">Local / estabelecimento<input type="text" name="place" list="place-list"></label>
+          <label class="no-tr">Categoria<select name="category"></select></label>
+          <label class="no-tr"><span id="paidby-label">Pago por</span><select name="paidBy"></select></label>
           <div class="span2 hidden" id="split-wrap"><span class="label-plain">Dividir entre</span><div id="split-people" class="checks"></div></div>
-          <label>Forma de pagamento<select name="payment"></select></label>
+          <label class="no-tr">Forma de pagamento<select name="payment"></select></label>
           <label class="hidden" id="tx-card-wrap">Cartão<select name="card"></select></label>
           <label class="hidden" id="tx-parc-wrap">Parcelas<select name="parcelas"></select>
             <span class="hint" id="tx-parc-hint" style="margin:2px 0 0"></span></label>
@@ -283,7 +287,7 @@
             <option value="">Tudo</option>
             <option value="gasto">Gastos</option>
             <option value="entrada">Entradas</option>
-            <option value="acerto">Acertos</option>
+            <option value="acerto">Transferências/acertos</option>
           </select>
           <select id="list-cat"><option value="">Categorias</option></select>
           <select id="list-person" aria-label="De quem é o gasto"><option value="">Pessoas</option></select>
@@ -307,8 +311,11 @@
           <input type="text" id="person-new" placeholder="Nome de uma nova pessoa">
           <button class="btn" id="person-add" type="button">Adicionar pessoa</button>
         </div>
-        <label style="max-width:260px">Pessoas que dividem as contas do apê<input type="number" id="house-size" min="2" max="20" inputmode="numeric"></label>
-        <p class="hint" style="margin:6px 0 0">Usado na opção “Dividido com a casa”: só a parte de vocês entra nos totais.</p>
+        <div class="grid">
+          <label>Pessoas que dividem as contas do apê<input type="number" id="house-size" min="2" max="20" inputmode="numeric"></label>
+          <label>Quem paga as contas da casa<select id="house-payer"></select></label>
+        </div>
+        <p class="hint" style="margin:6px 0 0">Usado na opção “Dividido com a casa”: só a parte de vocês entra nos totais. Se uma pessoa paga as contas, a parte dos outros fica como dívida com ela — e o Pix que eles mandam deve ser lançado como <b>Transferência</b> (não como gasto).</p>
       </div>
       <div class="card">
         <h2>Contas fixas</h2>

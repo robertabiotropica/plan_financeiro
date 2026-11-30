@@ -70,6 +70,18 @@ salvos no próprio navegador, e dá para instalar na tela inicial do celular.
 - Ao importar o extrato do banco, Pix/transferências de quem deve são reconhecidos e
   sugeridos como acerto. Também dá para registrar à mão na aba Cartão.
 
+**Transferências entre vocês**
+- No Lançar, o tipo **Transferência** (De → Para) registra dinheiro passado entre
+  vocês — por exemplo, o Pix para quem paga as contas da casa. Não conta como gasto
+  nem como entrada e abate o que um deve ao outro. Pode repetir todo mês.
+- Em *Ajustes → Pessoas*, “Quem paga as contas da casa”: a parte dos outros nas
+  contas “Dividido com a casa” vira dívida com essa pessoa, e o painel avisa
+  quanto falta no mês.
+- Na importação do extrato, Pix enviado/recebido com o nome do outro (ou o começo
+  dele, ou o nome do login) vem sugerido como transferência.
+- Um Pix lançado antes como gasto pode ser convertido: abra-o e toque em
+  “Transferência”.
+
 **Contas fixas e parcelas**
 - “🔁 Repetir todo mês” transforma o lançamento em conta fixa: os próximos meses são
   lançados sozinhos como “a conferir”, com o último valor como estimativa.

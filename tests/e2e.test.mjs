@@ -169,6 +169,51 @@ test('painel: dívida mostra só o mês, sem somar parcelas futuras', async () =
   await page.close();
 });
 
+test('Pix para quem paga as contas da casa é transferência, não gasto', async () => {
+  const page = await openApp();
+  await seed(page, [
+    { type: 'gasto', date: '2026-11-05', amount: 1500, description: 'Aluguel', category: 'Aluguel', paidBy: 'Dividido com a casa' },
+    { type: 'gasto', date: '2026-11-10', amount: 300, description: 'Luz', category: 'Luz', paidBy: 'Dividido com a casa' },
+    // o problema: o Pix do Robs lançado como gasto soma de novo
+    { type: 'gasto', date: '2026-11-06', amount: 600, description: 'Pix Lari contas', category: 'Aluguel', paidBy: 'Robs', payment: 'Pix' },
+  ]);
+  await page.click('[data-tab=painel]');
+  assert.equal(await text(page, '#kpi-out'), 'R$ 1.800,00'); // 2/3 das contas (1.200) + Pix (600) em dobro
+  // Ajustes: a Lari paga as contas da casa
+  await page.click('[data-tab=ajustes]');
+  await page.selectOption('#house-payer', 'Lari');
+  // converter o Pix em transferência Robs → Lari
+  await page.click('[data-tab=lista]');
+  await page.fill('#list-search', 'Pix Lari');
+  await page.click('#list-table tr[data-id]');
+  await page.click('#tx-type [data-type=transferencia]');
+  assert.equal(await page.inputValue('#tx-form [name=trFrom]'), 'Robs');
+  assert.equal(await page.inputValue('#tx-form [name=trTo]'), 'Lari');
+  assert.equal(await page.isVisible('#tx-form [name=category]'), false);
+  await page.click('#form-submit');
+  await page.click('[data-tab=painel]');
+  assert.equal(await text(page, '#kpi-out'), 'R$ 1.200,00'); // só as contas
+  assert.doesNotMatch(await text(page, '#alerts'), /Robs deve/); // parte do Robs (600) já paga pelo Pix
+  // sem o Pix do mês seguinte, o painel avisa quanto o Robs deve das contas da casa
+  await page.evaluate(async () => (await import('/js/store.js')).store.add({ type: 'gasto', date: '2026-12-05', amount: 1500,
+    description: 'Aluguel dez', category: 'Aluguel', paidBy: 'Dividido com a casa', source: 'manual' }));
+  await page.click('#period-next');
+  assert.match(await text(page, '#alerts'), /Robs deve R\$ 500,00 a Lari em dezembro.*contas da casa/);
+  // importar o extrato do Robs: “Pix enviado LARISSA …” vem como transferência
+  await page.click('[data-tab=importar]');
+  await page.setInputFiles('#imp-file', join(FIX, 'extrato-pix-casa.csv'));
+  await page.waitForSelector('#imp-review:not(.hidden)');
+  const choice = await page.$$eval('#imp-table tr[data-i]', (r) => r.map((x) => x.querySelector('.imp-settle')?.selectedOptions[0].textContent || ''));
+  assert.match(choice[0], /Transferência: Robs → Lari \(não é gasto\)/);
+  assert.match(choice[1], /É gasto/);
+  await page.click('#imp-confirm');
+  await page.click('[data-tab=painel]');
+  assert.doesNotMatch(await text(page, '#alerts'), /Robs deve/);
+  assert.equal(await text(page, '#kpi-out'), 'R$ 1.045,00'); // 2/3 do aluguel de dez (1.000) + padaria (45)
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test('metas por categoria: atenção, estourou e aviso no painel', async () => {
   const page = await openApp({ dialogs: ['1.200,00'] });
   await seed(page, [

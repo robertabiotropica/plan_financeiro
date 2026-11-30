@@ -152,7 +152,7 @@ export const store = {
   settings() {
     return {
       people: state.people, categories: state.categories, memory: state.memory, merchants: state.merchants,
-      houseSize: state.houseSize || 3, migrations: state.migrations || {}, cards: this.cards, budgets: state.budgets || {}, recurring: state.recurring || [],
+      houseSize: state.houseSize || 3, migrations: state.migrations || {}, cards: this.cards, budgets: state.budgets || {}, recurring: state.recurring || [], housePayer: state.housePayer || '',
     };
   },
   defaultSettings() {
@@ -200,6 +200,7 @@ export const store = {
             amount: r.amount, description: r.description, place: r.place || '', category: r.category,
             paidBy: r.paidBy, payment: r.payment || '', card: r.card || null, splitWith: r.splitWith || null,
             otherName: r.otherName || '', note: '', source: 'fixa', recurring: r.id, toConfirm: true, dedupKey,
+            ...(r.type === 'acerto' ? { from: r.from, to: r.to } : {}),
           });
         }
         m++; if (m > 12) { m = 1; y++; }
@@ -260,6 +261,13 @@ export const store = {
     return null;
   },
   get houseSize() { return Math.max(2, Number(state.houseSize) || 3); },
+  /** Quem paga as contas da casa (os outros devem a parte deles a essa pessoa). '' = ninguém. */
+  get housePayer() { return state.people.includes(state.housePayer) ? state.housePayer : ''; },
+  setHousePayer(name) {
+    state.housePayer = name || '';
+    backend.saveSettings(this.settings());
+    emit();
+  },
   setHouseSize(n) {
     state.houseSize = Math.max(2, Math.min(20, Math.round(Number(n)) || 3));
     backend.saveSettings(this.settings());
