@@ -23,7 +23,7 @@ const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', '
 const MONTHS_LONG = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** Versão do app (aparece em Ajustes; ajuda a saber se o celular já atualizou). */
-const APP_VERSION = '28 · 01/12/2026';
+const APP_VERSION = '29 · 01/12/2026';
 const SPLIT = 'Dividido 50/50';
 const HOUSE = 'Dividido com a casa'; // contas do apê: divididas por todas as pessoas da casa
 /** Parte do valor que é de vocês dois (contas da casa: só a fração do casal). */
@@ -379,6 +379,37 @@ function renderAlerts(periodTxs) {
         if (r.onCard && r.card) { selectCard(r.card.id); fatura = r.fat; fatFilterPreset = d.who; showTab('cartao'); return; }
         listPreset = { person: d.who }; showTab('lista');
       } });
+  });
+  // 1b) transferências para as contas da casa no período: as contas já foram lançadas? sobrou crédito?
+  const monthTxt = period.mode === 'mes' ? `de ${MONTHS_LONG[fromIso(pFrom).getMonth()]}` : 'do período';
+  const houseTr = store.transactions.filter((t) => t.type === 'acerto' && t.date >= pFrom && t.date <= pTo && acertoScope(t) === 'casa');
+  const byPayer = new Map();
+  houseTr.forEach((t) => {
+    const k = `${canonName(t.from)}→${canonName(t.to)}`;
+    const g = byPayer.get(k) || { from: canonName(t.from), to: canonName(t.to), paid: 0 };
+    g.paid += t.amount;
+    byPayer.set(k, g);
+  });
+  const goContasFixas = () => { showTab('ajustes'); setTimeout(() => $('#recurring-list').closest('.card').scrollIntoView({ behavior: 'smooth', block: 'start' }), 80); };
+  byPayer.forEach((g) => {
+    if (!store.housePayer) {
+      items.push({ icon: '🏠', warn: true, html: `<b>${esc(g.from)}</b> transferiu <b>${money(g.paid)}</b> para as contas da casa, mas ninguém está marcado como quem paga as contas`,
+        sub: 'em Ajustes → Pessoas, escolha “Quem paga as contas da casa” para a transferência abater a parte de cada um',
+        go: () => { showTab('ajustes'); setTimeout(() => $('#house-payer').scrollIntoView({ behavior: 'smooth', block: 'center' }), 80); } });
+      return;
+    }
+    // parte de quem transferiu nas contas da casa do período (lançadas como “Dividido com a casa”, fora do cartão)
+    const share = periodTxs.filter((t) => t.type === 'gasto' && t.paidBy === HOUSE && !store.cardOf(t))
+      .reduce((s2, t) => s2 + shareOf(t, g.from), 0);
+    if (share < 0.005) {
+      items.push({ icon: '🏠', warn: true, html: `<b>${esc(g.from)}</b> transferiu <b>${money(g.paid)}</b> para as contas da casa ${esc(monthTxt)}, mas essas contas ainda não foram lançadas`,
+        sub: 'lance aluguel, condomínio, luz… como “Dividido com a casa” — ou crie as contas fixas em Ajustes para virem sozinhas',
+        go: goContasFixas });
+    } else if (g.paid - share > 0.005) {
+      items.push({ icon: '🏠', html: `Contas da casa ${esc(monthTxt)}: <b>${esc(g.from)}</b> pagou ${money(g.paid)} de ${money(share)}`,
+        sub: `crédito de ${money(g.paid - share)} — abate as próximas contas (ou falta lançar alguma conta deste mês)`,
+        go: () => { listPreset = { person: g.from }; showTab('lista'); } });
+    }
   });
   // 2) fatura aberta de cada cartão
   const today = todayIso();

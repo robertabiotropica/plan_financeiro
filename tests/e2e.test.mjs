@@ -293,6 +293,37 @@ test('sem “quem paga as contas”, Pix antigo entre vocês não quita o cartã
   await page.close();
 });
 
+test('aviso: transferência para as contas da casa sem as contas do mês lançadas', async () => {
+  const page = await openApp();
+  await seed(page, [
+    { type: 'entrada', date: '2026-11-01', amount: 1440, description: 'Salário', category: 'Salário', paidBy: 'Robs' },
+    { type: 'acerto', date: '2026-11-01', amount: 614.91, from: 'Robs', to: 'Lari', scope: 'casa', description: 'Aluguel + Contas', category: '', paidBy: '' },
+  ]);
+  await page.click('[data-tab=painel]');
+  // sem “quem paga as contas”: pede para escolher
+  assert.match(await text(page, '#alerts'), /Robs transferiu R\$ 614,91 para as contas da casa, mas ninguém está marcado/);
+  await page.evaluate(async () => (await import('/js/store.js')).store.setHousePayer('Lari'));
+  await page.click('[data-tab=lista]'); await page.click('[data-tab=painel]');
+  // contas do mês ainda não lançadas
+  const row = '#alerts .alert-row:has-text("ainda não foram lançadas")';
+  assert.match(await text(page, row), /Robs transferiu R\$ 614,91 para as contas da casa de novembro/);
+  assert.equal(await text(page, '#kpi-out'), 'R$ 0,00');
+  await page.click(row);
+  assert.equal(await page.getAttribute('.tab.active', 'data-tab'), 'ajustes');
+  // lançadas as contas: a parte do Robs vira gasto e sobra crédito
+  await seed(page, [
+    { type: 'gasto', date: '2026-11-05', amount: 1500, description: 'Aluguel', category: 'Aluguel', paidBy: 'Dividido com a casa' },
+    { type: 'gasto', date: '2026-11-10', amount: 300, description: 'Luz', category: 'Luz', paidBy: 'Dividido com a casa' },
+  ]);
+  await page.click('[data-tab=painel]');
+  const alerts = await text(page, '#alerts');
+  assert.doesNotMatch(alerts, /ainda não foram lançadas/);
+  assert.match(alerts, /Contas da casa de novembro: Robs pagou R\$ 614,91 de R\$ 600,00.*crédito de R\$ 14,91/);
+  assert.match(await text(page, '.person-card[data-person=Robs] .pc-bal'), /R\$ 840,00/); // 1.440 − 600
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test('metas por categoria: atenção, estourou e aviso no painel', async () => {
   const page = await openApp({ dialogs: ['1.200,00'] });
   await seed(page, [
