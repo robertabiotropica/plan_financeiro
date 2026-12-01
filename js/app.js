@@ -23,7 +23,7 @@ const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', '
 const MONTHS_LONG = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** Versão do app (aparece em Ajustes; ajuda a saber se o celular já atualizou). */
-const APP_VERSION = '27 · 30/11/2026';
+const APP_VERSION = '28 · 01/12/2026';
 const SPLIT = 'Dividido 50/50';
 const HOUSE = 'Dividido com a casa'; // contas do apê: divididas por todas as pessoas da casa
 /** Parte do valor que é de vocês dois (contas da casa: só a fração do casal). */
@@ -1277,6 +1277,7 @@ $('#card-edit-btn').addEventListener('click', () => openCardConfig(curCard()));
 $('#card-config-cancel').addEventListener('click', () => cconf.classList.add('hidden'));
 $('#card-select').addEventListener('change', (e) => {
   selectCard(e.target.value);
+  fatPerson = null;
   if (editingCardTx) { editingCardTx = null; customPayer = null; cform.reset(); }
   renderCardForm(); renderFatura();
 });
@@ -1351,7 +1352,7 @@ function renderFatura() {
         : g.pending > 0.004 ? `falta ${money(g.pending)}${g.settled > 0.004 ? ` · acertado ${money(g.settled)}` : ''}`
           : '✓ acertado';
       return `<div class="payer-row" data-name="${esc(n)}"><div class="who"><b>${esc(n)}${isOther ? ' <button type="button" class="link small-link" data-act="rename-other" title="Corrigir a grafia deste nome em todos os gastos">✏️</button>' : ''}</b>
-          <span>${g.n} gasto${g.n === 1 ? '' : 's'} · ${Math.round((g.total / total) * 100)}% da fatura</span></div>
+          <span>${g.n} gasto${g.n === 1 ? '' : 's'} · ${Math.round((g.total / total) * 100)}% da fatura · <span class="tap-hint">por categoria ›</span></span></div>
         <div class="num">${money(g.total)}<small class="${g.pending > 0.004 ? '' : 'ok'}">${status}</small>${n !== card.owner && g.settled > 0.004 ? `<button type="button" class="link small-link" data-act="why" title="Ver o que está quitando esta parte">ver acertos</button>` : ''}</div></div>`;
     }).join('')
     : '<p class="empty">Nenhum gasto nesta fatura ainda.</p>';
@@ -1385,6 +1386,7 @@ function renderFatura() {
     : '<tbody><tr><td class="empty">Sem gastos para mostrar.</td></tr></tbody>';
 
   $('#other-list').innerHTML = [...new Set(otherSpellings.values())].map((v) => `<option value="${esc(v)}">`).join('');
+  renderPersonCats();
 }
 $('#fat-filter').addEventListener('change', renderFatura);
 $('#fat-why').addEventListener('click', (e) => {
@@ -1417,7 +1419,65 @@ $('#fat-table').addEventListener('click', (e) => {
   if (b) startCardEdit(b.closest('tr').dataset.id);
 });
 /** Corrige a grafia de um nome de “Outros” em todos os gastos (ex.: Thais → Thaís). */
+// ---------- parte de uma pessoa na fatura, por categoria ----------
+let fatPerson = null; // pessoa aberta no quadro “por categoria”
+function renderPersonCats() {
+  const box = $('#fat-person');
+  $$('#fat-payers .payer-row').forEach((r) => r.classList.toggle('open', r.dataset.name === fatPerson));
+  if (!fatPerson) { box.classList.add('hidden'); return; }
+  const card = curCard();
+  const { paidOn } = computeLedger();
+  const items = store.transactions.filter((t) => store.cardOf(t)?.id === card.id && faturaOf(t.date, card) === fatura)
+    .map((t) => {
+      const v = shares(t).reduce((s2, [n, x]) => s2 + (n === fatPerson ? x : 0), 0);
+      const paid = fatPerson === card.owner ? 0 : (t.settled ? v : Math.min(v, paidOn.get(`${t.id}|${fatPerson}`) || 0));
+      return { t, v, paid };
+    })
+    .filter((x) => x.v > 0.004);
+  if (!items.length) { fatPerson = null; box.classList.add('hidden'); return; }
+  const total = items.reduce((s2, x) => s2 + x.v, 0);
+  const paid = items.reduce((s2, x) => s2 + x.paid, 0);
+  const byCat = new Map();
+  items.forEach((x) => {
+    const k = x.t.category || 'Sem categoria';
+    const g = byCat.get(k) || { v: 0, list: [] };
+    g.v += x.v; g.list.push(x);
+    byCat.set(k, g);
+  });
+  const cats = [...byCat.entries()].sort((a, b) => b[1].v - a[1].v);
+  const max = cats[0][1].v;
+  const [y, m] = fatura.split('-').map(Number);
+  box.innerHTML = `<div class="pc-top">
+      <div><b>${esc(fatPerson)}</b> · fatura de ${MONTHS_LONG[m - 1]} ${y}
+        <span class="sub">${money(total)} em ${items.length} gasto${items.length === 1 ? '' : 's'}${fatPerson !== card.owner ? ` · ${paid > 0.004 ? `acertado ${money(paid)} · ` : ''}falta ${money(total - paid)}` : ''}</span></div>
+      <button type="button" class="btn small" data-act="close-person" aria-label="Fechar">✕</button>
+    </div>
+    ${cats.map(([cat, g]) => `<details class="pcat">
+      <summary>
+        <span class="pcat-name">${esc(cat)}</span>
+        <span class="pcat-val">${money(g.v)} <small>${Math.round((g.v / total) * 100)}%</small></span>
+        <span class="pcat-track"><span style="width:${(g.v / max) * 100}%"></span></span>
+      </summary>
+      <ul>${g.list.sort((a, b) => b.t.date.localeCompare(a.t.date)).map((x) => `<li>
+        <span>${fmtDate(x.t.date).slice(0, 5)} · ${esc(x.t.description || x.t.place || '—')}${x.t.installment ? ` <span class="badge">${esc(x.t.installment)}</span>` : ''}</span>
+        <span class="num">${money(x.v)}${Math.abs(x.v - x.t.amount) > 0.004 ? `<small> de ${money(x.t.amount)}</small>` : ''}${x.paid > x.v - 0.005 && x.paid > 0 ? ' <small class="ok">✓</small>' : ''}</span>
+      </li>`).join('')}</ul>
+    </details>`).join('')}`;
+  box.classList.remove('hidden');
+}
+$('#fat-person').addEventListener('click', (e) => {
+  if (e.target.closest('[data-act=close-person]')) { fatPerson = null; renderPersonCats(); }
+});
+
 $('#fat-payers').addEventListener('click', (e) => {
+  // tocar na pessoa (fora dos botões) abre/fecha a parte dela por categoria
+  const row = e.target.closest('.payer-row');
+  if (row && !e.target.closest('button')) {
+    fatPerson = fatPerson === row.dataset.name ? null : row.dataset.name;
+    renderPersonCats();
+    if (fatPerson) $('#fat-person').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    return;
+  }
   const why = e.target.closest('[data-act=why]');
   if (why) {
     // gastos marcados “acertado” + transferências/acertos desta pessoa para o dono do cartão

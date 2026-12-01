@@ -115,6 +115,32 @@ test('fatura: parte de cada pessoa, nomes iguais juntos e “Thaís e Lari” di
   await page.close();
 });
 
+test('fatura: tocar na pessoa mostra a parte dela por categoria', async () => {
+  const page = await openApp();
+  await seed(page, [
+    { type: 'gasto', date: '2026-11-03', amount: 300, description: 'Mercado', category: 'Mercado', paidBy: 'Dividido 50/50', payment: 'Crédito', card: 'cartao' },
+    { type: 'gasto', date: '2026-11-04', amount: 80, description: 'Pizza', category: 'Restaurante & Delivery', paidBy: 'Dividido 50/50', payment: 'Crédito', card: 'cartao' },
+    { type: 'gasto', date: '2026-11-05', amount: 1000, description: 'Passagem', category: 'Lazer', paidBy: 'Outros', otherName: 'Thaís', payment: 'Crédito', card: 'cartao' },
+    { type: 'gasto', date: '2026-11-07', amount: 82.80, description: 'Pizza com a Thaís', category: 'Restaurante & Delivery', paidBy: 'Outros', otherName: 'Thaís e Lari', payment: 'Crédito', card: 'cartao' },
+  ]);
+  await page.click('[data-tab=cartao]'); await page.click('#fat-prev');
+  const cats = () => page.$$eval('#fat-person .pcat summary', (s) => s.map((x) => `${x.querySelector('.pcat-name').textContent}=${x.querySelector('.pcat-val').firstChild.textContent.replace(/\s+/g, ' ').trim()}`));
+  await page.click('#fat-payers .payer-row[data-name="Thaís"] b');
+  assert.deepEqual(await cats(), ['Lazer=R$ 1.000,00', 'Restaurante & Delivery=R$ 41,40']);
+  assert.match(await text(page, '#fat-person .pc-top'), /R\$ 1\.041,40 em 2 gastos · falta R\$ 1\.041,40/);
+  // abrir uma categoria mostra os gastos e a parte da pessoa
+  await page.click('#fat-person .pcat summary:has-text("Restaurante")');
+  assert.match(await text(page, '#fat-person .pcat[open] ul'), /Pizza com a Thaís R\$ 41,40 de R\$ 82,80/);
+  // trocar para o Robs
+  await page.click('#fat-payers .payer-row[data-name="Robs"] b');
+  assert.deepEqual(await cats(), ['Mercado=R$ 150,00', 'Restaurante & Delivery=R$ 40,00']);
+  // tocar de novo fecha
+  await page.click('#fat-payers .payer-row[data-name="Robs"] b');
+  assert.equal(await page.isVisible('#fat-person'), false);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test('acertos: Pix de quem deve vira acerto (parcial) e não conta como renda', async () => {
   const page = await openApp();
   await seed(page, fatura);
