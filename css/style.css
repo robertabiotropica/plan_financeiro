@@ -498,3 +498,13 @@ tr.editing td { background: var(--accent-soft); }
 .pcat li .num { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .pcat li small { color: var(--text-3); }
 .pcat li small.ok { color: var(--good); }
+
+/* caixinha da casa */
+.caixa-top { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.caixa-top > div { background: var(--surface-2); border-radius: 10px; padding: 10px 12px; display: flex; flex-direction: column; gap: 2px; font-variant-numeric: tabular-nums; }
+.caixa-top .muted { font-size: 12px; }
+.caixa-saldo { font-size: 20px; }
+.caixa-saldo.neg { color: var(--bad); }
+.caixa-moves { list-style: none; margin: 10px 0 0; padding: 0; }
+.caixa-moves li { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 7px 0; border-bottom: 1px solid var(--border); cursor: pointer; font-variant-numeric: tabular-nums; }
+.caixa-moves li:last-child { border-bottom: 0; }

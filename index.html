@@ -66,6 +66,17 @@
         <div id="people-table"></div>
       </div>
 
+      <div class="card" id="caixa-card">
+        <div class="card-head">
+          <h2>🏦 Caixinha da casa</h2>
+          <div class="btn-row">
+            <button type="button" class="btn small" data-caixa="depositar">+ Depositar</button>
+            <button type="button" class="btn small" data-caixa="usar">− Usar</button>
+          </div>
+        </div>
+        <div id="caixa-body"></div>
+      </div>
+
       <div class="card">
         <div class="card-head">
           <h2>Ritmo de gastos</h2>
@@ -321,6 +332,7 @@
         <div class="grid">
           <label>Pessoas que dividem as contas do apê<input type="number" id="house-size" min="2" max="20" inputmode="numeric"></label>
           <label>Quem paga as contas da casa<select id="house-payer"></select></label>
+          <label>Saldo da caixinha antes do app (R$)<input type="text" id="caixa-inicial" inputmode="decimal" placeholder="0,00"></label>
         </div>
         <p class="hint" style="margin:6px 0 0">Usado na opção “Dividido com a casa”: só a parte de vocês entra nos totais. Se uma pessoa paga as contas, a parte dos outros fica como dívida com ela — e o Pix que eles mandam deve ser lançado como <b>Transferência</b> (não como gasto).</p>
       </div>

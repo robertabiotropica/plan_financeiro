@@ -324,6 +324,40 @@ test('aviso: transferência para as contas da casa sem as contas do mês lançad
   await page.close();
 });
 
+test('caixinha da casa: saldo, depósito e gasto pago por ela (sem contar em dobro)', async () => {
+  const page = await openApp();
+  await page.click('[data-tab=ajustes]');
+  await page.fill('#caixa-inicial', '200'); await page.press('#caixa-inicial', 'Tab');
+  await page.click('[data-tab=painel]');
+  assert.match(await text(page, '#caixa-body'), /Saldo hoje\s*R\$ 200,00/);
+  // depósito pelo botão do quadro: categoria Caixinha, dividido com a casa
+  await page.click('#caixa-card [data-caixa=depositar]');
+  assert.equal(await page.inputValue('#tx-form [name=category]'), 'Caixinha');
+  assert.equal(await page.inputValue('#tx-form [name=paidBy]'), 'Dividido com a casa');
+  await page.fill('#tx-form [name=date]', '2026-11-05'); await page.fill('#tx-form [name=amount]', '100');
+  await page.click('#form-submit');
+  // usar a caixinha: conserto do chuveiro
+  await page.click('[data-tab=painel]');
+  await page.click('#caixa-card [data-caixa=usar]');
+  assert.equal(await page.inputValue('#tx-form [name=paidBy]'), 'Caixinha da casa');
+  await page.selectOption('#tx-form [name=category]', 'Gás'); // conta da casa não troca o “pago por”
+  assert.equal(await page.inputValue('#tx-form [name=paidBy]'), 'Caixinha da casa');
+  await page.fill('#tx-form [name=date]', '2026-11-12'); await page.fill('#tx-form [name=amount]', '45');
+  await page.fill('#tx-form [name=description]', 'Conserto do chuveiro');
+  await page.click('#form-submit');
+  await page.click('[data-tab=painel]');
+  const caixa = await text(page, '#caixa-body');
+  assert.match(caixa, /Saldo hoje\s*R\$ 255,00/);
+  assert.match(caixa, /\+R\$ 100,00 −R\$ 45,00/);
+  assert.match(caixa, /Conserto do chuveiro/);
+  // gastos do mês: só a parte de vocês no depósito (2/3 de 100), o conserto não conta de novo
+  assert.equal(await text(page, '#kpi-out'), 'R$ 66,67');
+  await page.click('[data-tab=lista]'); await page.fill('#list-search', 'chuveiro');
+  assert.match(await text(page, '#list-table tbody'), /pago pela caixinha: R\$ 45,00/);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test('metas por categoria: atenção, estourou e aviso no painel', async () => {
   const page = await openApp({ dialogs: ['1.200,00'] });
   await seed(page, [

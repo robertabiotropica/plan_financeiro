@@ -23,8 +23,11 @@ const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', '
 const MONTHS_LONG = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** Versão do app (aparece em Ajustes; ajuda a saber se o celular já atualizou). */
-const APP_VERSION = '29 · 01/12/2026';
+const APP_VERSION = '30 · 01/12/2026';
 const SPLIT = 'Dividido 50/50';
+/** Gasto pago com o dinheiro da caixinha da casa (não entra nos gastos de ninguém). */
+const CAIXA = 'Caixinha da casa';
+const CAIXA_CAT = 'Caixinha'; // categoria dos depósitos
 const HOUSE = 'Dividido com a casa'; // contas do apê: divididas por todas as pessoas da casa
 /** Parte do valor que é de vocês dois (contas da casa: só a fração do casal). */
 const OTHERS = 'Outros'; // gasto pago por outra pessoa (não entra nos gastos de vocês)
@@ -75,7 +78,7 @@ function otherNames(t) {
 }
 /** Quanto de um lançamento é de cada um: [[nome, valor], …] (soma = valor total). */
 function shares(t) {
-  if (t.type === 'acerto') return [];
+  if (t.type === 'acerto' || t.paidBy === CAIXA) return [];
   const a = t.amount;
   if (t.paidBy === SPLIT) { const w = splitPeople(t); return w.map((p) => [p, a / w.length]); }
   if (t.paidBy === HOUSE) {
@@ -91,7 +94,7 @@ function shares(t) {
 /** Pessoas da conta que moram na casa (para “Dividido com a casa”). */
 const houseCount = () => Math.min(store.people.length, store.houseSize);
 /** Parte de um lançamento que é das pessoas da conta (o que entra nos totais). */
-const ours = (t) => ([SPLIT, HOUSE, OTHERS].includes(t.paidBy)
+const ours = (t) => (t.paidBy === CAIXA ? 0 : [SPLIT, HOUSE, OTHERS].includes(t.paidBy)
   ? shares(t).reduce((s, [n, v]) => s + (store.people.includes(n) ? v : 0), 0)
   : t.amount);
 
@@ -115,6 +118,7 @@ function paidByOptions(selected) {
     ...store.people.map((p) => [p, p]),
     [SPLIT, store.people.length === 2 ? SPLIT : 'Dividido entre… (escolher)'],
     [HOUSE, HOUSE],
+    [CAIXA, '🏦 Pago pela caixinha da casa'],
     [OTHERS, OTHERS],
   ];
   return list.map(([v, l]) => `<option value="${esc(v)}" ${v === selected ? 'selected' : ''}>${esc(l)}</option>`).join('');
@@ -292,8 +296,58 @@ function renderDashboard() {
   catCompare = { prevByCat, label: cmp.label };
 
   renderPaceChart();
+  renderCaixa();
   renderCategoryChart(gastos, tout);
 }
+
+// ---------- caixinha da casa ----------
+/** Movimentos da caixinha: depósitos (categoria Caixinha) e gastos pagos por ela. */
+function caixaMoves() {
+  return store.transactions.filter((t) => t.type === 'gasto'
+    && ((t.category === CAIXA_CAT && t.paidBy !== CAIXA) || t.paidBy === CAIXA))
+    .map((t) => ({ t, v: t.paidBy === CAIXA ? -t.amount : t.amount }));
+}
+function caixaSaldo(until = todayIso()) {
+  return store.caixaInicial + caixaMoves().filter((m) => m.t.date <= until).reduce((s2, m) => s2 + m.v, 0);
+}
+function renderCaixa() {
+  const { from, to } = periodRange();
+  const moves = caixaMoves();
+  const inP = moves.filter((m) => m.t.date >= from && m.t.date <= to);
+  const entrou = inP.filter((m) => m.v > 0).reduce((s2, m) => s2 + m.v, 0);
+  const saiu = -inP.filter((m) => m.v < 0).reduce((s2, m) => s2 + m.v, 0);
+  const saldo = caixaSaldo();
+  const recent = moves.filter((m) => m.t.date <= todayIso()).sort((a, b) => b.t.date.localeCompare(a.t.date)).slice(0, 5);
+  $('#caixa-body').innerHTML = `
+    <div class="caixa-top">
+      <div><span class="muted">Saldo hoje</span><b class="caixa-saldo ${saldo < 0 ? 'neg' : ''}">${money(saldo)}</b></div>
+      <div><span class="muted">Neste período</span><span class="pos">+${money(entrou)}</span> <span class="neg">−${money(saiu)}</span></div>
+    </div>
+    ${recent.length ? `<ul class="caixa-moves">${recent.map((m) => `<li data-id="${esc(m.t.id)}">
+        <span>${fmtDate(m.t.date).slice(0, 5)} · ${esc(m.v > 0 ? 'Depósito' : (m.t.description || m.t.category))}${m.v < 0 ? ` <span class="muted">(${esc(m.t.category)})</span>` : ''}</span>
+        <span class="${m.v > 0 ? 'pos' : 'neg'}">${m.v > 0 ? '+' : '−'}${money(Math.abs(m.v))}</span></li>`).join('')}</ul>`
+    : `<p class="hint" style="margin:6px 0 0">Nenhum movimento ainda. Depósitos são lançamentos na categoria “${CAIXA_CAT}” (como conta da casa); gastos pagos com o dinheiro da caixinha usam “Pago por: 🏦 Caixinha da casa”.</p>`}`;
+}
+function openCaixaForm(kind) {
+  showTab('lancar');
+  resetForm();
+  if (kind === 'depositar') {
+    form.category.value = CAIXA_CAT;
+    form.paidBy.value = HOUSE;
+    form.description.value = 'Caixinha';
+  } else {
+    form.paidBy.value = CAIXA;
+    form.category.value = 'Casa & Decoração';
+    form.description.placeholder = 'Ex.: conserto do chuveiro, produtos de limpeza';
+  }
+  setTimeout(() => form.amount.focus(), 50);
+}
+$('#caixa-card').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-caixa]');
+  if (b) { openCaixaForm(b.dataset.caixa); return; }
+  const li = e.target.closest('.caixa-moves li[data-id]');
+  if (li) editTx(li.dataset.id, { full: true });
+});
 
 // ---------- comparação entre períodos ----------
 const todayIso = () => iso(new Date());
@@ -411,6 +465,12 @@ function renderAlerts(periodTxs) {
         go: () => { listPreset = { person: g.from }; showTab('lista'); } });
     }
   });
+  // caixinha da casa no negativo
+  if (caixaMoves().length && caixaSaldo() < -0.005) {
+    items.push({ icon: '🏦', warn: true, html: `Caixinha da casa está <b>negativa: ${money(caixaSaldo())}</b>`,
+      sub: 'gastaram mais do que depositaram — confira o saldo inicial em Ajustes ou faça um depósito',
+      go: () => { $('#caixa-card').scrollIntoView({ behavior: 'smooth', block: 'center' }); } });
+  }
   // 2) fatura aberta de cada cartão
   const today = todayIso();
   store.cards.forEach((card) => {
@@ -595,7 +655,7 @@ function askBudget(category) {
 function renderCategoryChart(gastos, total) {
   const el = $('#chart-cat');
   const by = {};
-  gastos.forEach((t) => { by[t.category || 'Sem categoria'] = (by[t.category || 'Sem categoria'] || 0) + ours(t); });
+  gastos.filter((t) => t.paidBy !== CAIXA).forEach((t) => { by[t.category || 'Sem categoria'] = (by[t.category || 'Sem categoria'] || 0) + ours(t); });
   const factor = budgetFactor();
   // categorias com meta aparecem mesmo sem gasto no período
   store.categoriesFor('gasto').forEach((c) => { if (store.budgetOf(c.name) && !(c.name in by)) by[c.name] = 0; });
@@ -753,7 +813,7 @@ $('#form-cancel').addEventListener('click', resetForm);
 
 // Conta do apê (aluguel, luz…) → sugere “Dividido com a casa”.
 function applyHouseDefault() {
-  if (editingId || formType !== 'gasto') return;
+  if (editingId || formType !== 'gasto' || form.paidBy.value === CAIXA) return;
   const house = store.groupOf(form.category.value) === 'Contas apê';
   if (house) form.paidBy.value = HOUSE;
   else if (form.paidBy.value === HOUSE) form.paidBy.value = store.me || store.people[0];
@@ -2081,7 +2141,7 @@ function renderList() {
         <td>${esc(t.description || t.place || '—')}${t.source === 'nf' ? '<span class="badge">🧾 NF</span>' : t.source === 'extrato' ? '<span class="badge">🏦</span>' : ''}${isCardTx(t) ? `<span class="badge">💳 ${esc(store.cardOf(t).name)}</span>` : ''}${t.itens?.length ? `<span class="badge">🛒 ${t.itens.length} itens</span>` : ''}${t.recurring ? '<span class="badge">🔁</span>' : ''}${t.toConfirm ? '<span class="badge warn">a conferir</span>' : ''}${t.projected ? `<span class="badge warn">parcela prevista ${esc(t.installment || '')}</span>` : ''}
           <span class="sub">${esc([t.place && t.place !== t.description ? t.place : '', paidByLabel(t), t.payment, t.createdByName && store.backendKind === 'cloud' ? `lançado por ${t.createdByName}` : ''].filter(Boolean).join(' · '))}</span></td>
         <td class="col-cat">${esc(t.category)}</td>
-        <td class="num ${t.type === 'entrada' ? 'pos' : ''}">${t.type === 'acerto' ? '🤝 ' : t.type === 'entrada' ? '+' : '−'}${money(valueOf(t))}${t.type === 'acerto' ? `<span class="sub">transferência · ${esc(SCOPE_LABEL[acertoScope(t)])}</span>` : ''}${t.type !== 'acerto' && Math.abs(valueOf(t) - t.amount) > 0.004 ? `<span class="sub">de ${money(t.amount)}</span>` : ''}<span class="sub only-mobile">${esc(t.category)}</span></td>
+        <td class="num ${t.type === 'entrada' ? 'pos' : ''}">${t.type === 'acerto' ? '🤝 ' : t.type === 'entrada' ? '+' : '−'}${money(valueOf(t))}${t.type === 'acerto' ? `<span class="sub">transferência · ${esc(SCOPE_LABEL[acertoScope(t)])}</span>` : ''}${t.paidBy === CAIXA ? `<span class="sub">🏦 pago pela caixinha: ${money(t.amount)}</span>` : t.type !== 'acerto' && Math.abs(valueOf(t) - t.amount) > 0.004 ? `<span class="sub">de ${money(t.amount)}</span>` : ''}<span class="sub only-mobile">${esc(t.category)}</span></td>
       </tr>`).join('')}</tbody>
       <tfoot><tr><td colspan="2"><b>${list.length} lançamento${list.length === 1 ? '' : 's'}</b>${who ? `<span class="sub">parte de ${esc(who)}: gastos ${money(gastos)}${entradas ? ` · entradas ${money(entradas)}` : ''}</span>` : ''}</td><td class="col-cat"></td><td class="num ${total >= 0 ? 'pos' : 'neg'}"><b>${money(total)}</b></td></tr></tfoot>`
     : `<tbody><tr><td class="empty">${who ? `Nenhum lançamento de ${esc(who)} neste período.` : 'Nada por aqui neste período.'}</td></tr></tbody>`;
@@ -2163,6 +2223,7 @@ function renderSettings() {
   $('#house-size').value = store.houseSize;
   $('#house-payer').innerHTML = `<option value="">Cada um paga a sua parte</option>${options(store.people, store.housePayer)}`;
   $('#house-payer').value = store.housePayer;
+  $('#caixa-inicial').value = store.caixaInicial ? store.caixaInicial.toFixed(2).replace('.', ',') : '';
   renderPeople();
   $('#cat-new-group').innerHTML = options(GROUPS, 'Outras compras');
   const used = new Set(store.transactions.map((t) => t.category));
@@ -2183,6 +2244,12 @@ function renderSettings() {
     $('button', row).addEventListener('click', () => { store.removeCategory(name); renderSettings(); });
   });
 }
+$('#caixa-inicial').addEventListener('change', (e) => {
+  const v = e.target.value.trim() ? parseMoney(e.target.value) : 0;
+  store.setCaixaInicial(Number.isFinite(v) ? v : 0);
+  e.target.value = store.caixaInicial ? store.caixaInicial.toFixed(2).replace('.', ',') : '';
+  toast(`Saldo inicial da caixinha: ${money(store.caixaInicial)}.`);
+});
 $('#house-payer').addEventListener('change', (e) => {
   store.setHousePayer(e.target.value);
   toast(e.target.value ? `${e.target.value} paga as contas da casa: a parte dos outros fica como dívida, e os Pix lançados como Transferência abatem.` : 'Cada um paga a sua parte das contas da casa.');

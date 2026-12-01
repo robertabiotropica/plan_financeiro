@@ -152,7 +152,7 @@ export const store = {
   settings() {
     return {
       people: state.people, categories: state.categories, memory: state.memory, merchants: state.merchants,
-      houseSize: state.houseSize || 3, migrations: state.migrations || {}, cards: this.cards, budgets: state.budgets || {}, recurring: state.recurring || [], housePayer: state.housePayer || '',
+      houseSize: state.houseSize || 3, migrations: state.migrations || {}, cards: this.cards, budgets: state.budgets || {}, recurring: state.recurring || [], housePayer: state.housePayer || '', caixaInicial: Number(state.caixaInicial) || 0,
     };
   },
   defaultSettings() {
@@ -263,6 +263,13 @@ export const store = {
   get houseSize() { return Math.max(2, Number(state.houseSize) || 3); },
   /** Quem paga as contas da casa (os outros devem a parte deles a essa pessoa). '' = ninguém. */
   get housePayer() { return state.people.includes(state.housePayer) ? state.housePayer : ''; },
+  /** Saldo que a caixinha da casa já tinha antes dos lançamentos no app. */
+  get caixaInicial() { return Number(state.caixaInicial) || 0; },
+  setCaixaInicial(v) {
+    state.caixaInicial = Math.round((Number(v) || 0) * 100) / 100;
+    backend.saveSettings(this.settings());
+    emit();
+  },
   setHousePayer(name) {
     state.housePayer = name || '';
     backend.saveSettings(this.settings());

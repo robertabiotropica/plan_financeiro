@@ -82,6 +82,14 @@ salvos no próprio navegador, e dá para instalar na tela inicial do celular.
 - Um Pix lançado antes como gasto pode ser convertido: abra-o e toque em
   “Transferência”.
 
+**Caixinha da casa**
+- Quadro no painel com o saldo, o que entrou e saiu no período e os últimos
+  movimentos, com botões “+ Depositar” e “− Usar”.
+- Depósito = lançamento na categoria “Caixinha” como conta da casa (pode ser conta
+  fixa). Gasto pago com o dinheiro da caixinha = “Pago por: 🏦 Caixinha da casa”:
+  fica registrado com a categoria, mas não conta como gasto de ninguém (o dinheiro
+  já tinha saído no depósito). Saldo que já existia antes do app vai em Ajustes.
+
 **Contas fixas e parcelas**
 - “🔁 Repetir todo mês” transforma o lançamento em conta fixa: os próximos meses são
   lançados sozinhos como “a conferir”, com o último valor como estimativa.
