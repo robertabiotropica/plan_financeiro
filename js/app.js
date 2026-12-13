@@ -23,7 +23,7 @@ const MONTHS = ['jan', 'fev', 'mar', 'abr', 'mai', 'jun', 'jul', 'ago', 'set', '
 const MONTHS_LONG = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 /** Versão do app (aparece em Ajustes; ajuda a saber se o celular já atualizou). */
-const APP_VERSION = '30 · 01/12/2026';
+const APP_VERSION = '31 · 13/12/2026';
 const SPLIT = 'Dividido 50/50';
 /** Gasto pago com o dinheiro da caixinha da casa (não entra nos gastos de ninguém). */
 const CAIXA = 'Caixinha da casa';
@@ -971,6 +971,14 @@ form.trScope.addEventListener('change', () => { form.trScope.dataset.touched = '
   if (!form.trScope.dataset.touched) form.trScope.value = store.housePayer && form.trTo.value === store.housePayer ? 'casa' : 'geral';
 }));
 /** Salva uma transferência entre pessoas (não conta como gasto nem entrada; abate o que um deve ao outro). */
+/** Transferência/acerto já registrado com o mesmo valor, até 3 dias de diferença (mesmas pessoas, se dadas). */
+function findSimilarTransfer({ date, amount, from, to, excludeId }) {
+  const d0 = fromIso(date).getTime();
+  return store.transactions.find((t) => t.type === 'acerto' && t.id !== excludeId
+    && Math.abs(t.amount - amount) < 0.005
+    && Math.abs(fromIso(t.date).getTime() - d0) <= 3 * 86400000
+    && (!from || canonName(t.from) === from) && (!to || canonName(t.to) === to));
+}
 function saveTransfer(amount) {
   const from = form.trFrom.value; const to = form.trTo.value;
   if (!from || !to || from === to) { toast('Escolha pessoas diferentes em “De” e “Para”.'); return; }
@@ -979,6 +987,8 @@ function saveTransfer(amount) {
     description: form.description.value.trim() || `Transferência ${from} → ${to}`, note: form.note.value.trim(),
     category: '', paidBy: '', payment: 'Pix', card: null, splitWith: null, otherName: '', installment: '', settled: false,
   };
+  const dup = findSimilarTransfer({ date: tx.date, amount, from, to, excludeId: editingId });
+  if (dup && !confirm(`Já existe uma transferência de ${money(dup.amount)} de ${canonName(dup.from)} para ${canonName(dup.to)} em ${fmtDate(dup.date)} (“${dup.description || ''}”).\n\nSalvar mesmo assim? Se for o mesmo Pix, toque em Cancelar.`)) return;
   if (editingId) {
     const before = store.transactions.find((x) => x.id === editingId);
     if (before?.recurring) {
@@ -1948,7 +1958,9 @@ function buildImport() {
     const type = p.amount < 0 ? 'gasto' : 'entrada';
     const amount = Math.round(Math.abs(p.amount) * 100) / 100;
     const already = store.findByDedupKey(p.dedupKey);
-    const similar = !already && store.findSimilar({ date: p.date, amount, type, source: 'extrato' });
+    // parecido com algo já lançado: gasto/entrada de outra fonte, ou uma transferência/acerto (ex.: o mesmo Pix lançado à mão)
+    const similar = !already && (store.findSimilar({ date: p.date, amount, type, source: 'extrato' })
+      || (!card ? findSimilarTransfer({ date: p.date, amount }) : null));
     // na fatura, créditos são pagamentos/estornos; no extrato, o pagamento da fatura já está na aba Cartão
     const skip = card ? (type === 'entrada' ? 'crédito na fatura (pagamento ou estorno)' : '')
       : (type === 'gasto' && FATURA_PAYMENT.test(p.description) ? 'pagamento da fatura — os gastos já estão na aba Cartão' : '');
@@ -1993,7 +2005,7 @@ function renderImportTable() {
       return `<tr data-i="${i}" class="${it.include ? '' : 'dim'}">
         <td><input type="checkbox" class="imp-inc" ${it.include ? 'checked' : ''}></td>
         <td>${fmtDate(t.date)}</td>
-        <td>${esc(t.description)}${it.similar ? `<span class="badge warn" title="${esc(it.similar.description || '')}">parecido com ${sourceName(it.similar.source)} de ${fmtDate(it.similar.date)}</span>` : ''}${it.skip ? `<span class="badge warn">${esc(it.skip)}</span>` : ''}</td>
+        <td>${esc(t.description)}${it.similar ? `<span class="badge warn" title="${esc(it.similar.description || '')}">parecido com ${it.similar.type === 'acerto' ? `transferência ${esc(canonName(it.similar.from))} → ${esc(canonName(it.similar.to))}` : sourceName(it.similar.source)} de ${fmtDate(it.similar.date)}</span>` : ''}${it.skip ? `<span class="badge warn">${esc(it.skip)}</span>` : ''}</td>
         <td><select class="imp-cat ${it.settle ? 'hidden' : ''}">${options(store.categoriesFor(t.type).map((c) => c.name), t.category)}</select>
           ${!card && imp.settleOpts.some((x) => x.kind === t.type) ? `<select class="imp-settle" style="margin-top:4px" aria-label="É uma transferência entre vocês?">
             <option value="">${t.type === 'entrada' ? 'É entrada (renda)' : 'É gasto'}</option>

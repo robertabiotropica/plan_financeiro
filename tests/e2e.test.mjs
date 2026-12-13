@@ -324,6 +324,43 @@ test('aviso: transferência para as contas da casa sem as contas do mês lançad
   await page.close();
 });
 
+test('o mesmo Pix lançado à mão e depois importado não conta duas vezes', async () => {
+  const page = await openApp({ dialogs: [] });
+  await page.evaluate(async () => (await import('/js/store.js')).store.setHousePayer('Lari'));
+  await seed(page, [
+    { type: 'gasto', date: '2026-11-05', amount: 1561.53, description: 'Aluguel', category: 'Aluguel', paidBy: 'Dividido com a casa' },
+  ]);
+  // Robs lança à mão a transferência das contas
+  await page.click('[data-tab=lancar]');
+  await page.click('#tx-type [data-type=transferencia]');
+  await page.fill('#tx-form [name=date]', '2026-11-01');
+  await page.fill('#tx-form [name=amount]', '614,91');
+  await page.fill('#tx-form [name=description]', 'Aluguel + Contas');
+  await page.click('#form-submit');
+  // lançar de novo o mesmo Pix: o app pergunta (o teste responde Cancelar)
+  page.removeAllListeners('dialog');
+  let asked = '';
+  page.on('dialog', (d) => { asked = d.message().replace(/\s+/g, ' '); d.dismiss(); });
+  await page.click('#tx-type [data-type=transferencia]');
+  await page.fill('#tx-form [name=date]', '2026-11-02');
+  await page.fill('#tx-form [name=amount]', '614,91');
+  await page.click('#form-submit');
+  assert.match(asked, /Já existe uma transferência de R\$ 614,91 de Robs para Lari em 01\/11\/2026/);
+  // a Lari importa o extrato dela: o Pix do Robs vem desmarcado; o da terceira moradora, não é de ninguém da conta
+  await page.click('[data-tab=importar]');
+  await page.setInputFiles('#imp-file', join(FIX, 'extrato-lari-dez.csv'));
+  await page.waitForSelector('#imp-review:not(.hidden)');
+  const rows = await page.$$eval('#imp-table tr[data-i]', (r) => r.map((x) => ({ on: x.querySelector('.imp-inc').checked, t: x.textContent })));
+  assert.equal(rows[0].on, false);
+  assert.match(rows[0].t, /parecido com transferência Robs → Lari de 01\/11\/2026/);
+  await page.click('#imp-cancel');
+  // painel: Robs pagou R$ 614,91 (uma vez só) de R$ 520,51
+  await page.click('[data-tab=painel]');
+  assert.match(await text(page, '#alerts'), /Robs pagou R\$ 614,91 de R\$ 520,51.*crédito de R\$ 94,40/);
+  assert.deepEqual(page.errors, []);
+  await page.close();
+});
+
 test('caixinha da casa: saldo, depósito e gasto pago por ela (sem contar em dobro)', async () => {
   const page = await openApp();
   await page.click('[data-tab=ajustes]');
